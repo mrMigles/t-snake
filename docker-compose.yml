@@ -1,0 +1,17 @@
+services:
+  snake:
+    image: ghcr.io/mrmigles/t-snake:latest
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      CLIENT_DIST_PATH: /app/client
+      BOT_TOKEN: "${BOT_TOKEN:?BOT_TOKEN is required}"
+      BOT_USERNAME: "${BOT_USERNAME:?BOT_USERNAME is required}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required}"
+      DEV_AUTH_ENABLED: "false"
+      AUTH_MAX_AGE_SECONDS: "${AUTH_MAX_AGE_SECONDS:-86400}"
+      LOBBY_TTL_MS: "${LOBBY_TTL_MS:-300000}"
