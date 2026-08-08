@@ -6,12 +6,16 @@ loadEnvironment();
 const port = Number(process.env.PORT ?? 3000);
 const production = process.env.NODE_ENV === 'production';
 const e2eFast = !production && process.env.E2E_FAST === 'true';
+const botToken = process.env.BOT_TOKEN || undefined;
 const application = await createApplication({
   production,
   devAuthEnabled: process.env.DEV_AUTH_ENABLED === 'true',
-  ...(process.env.BOT_TOKEN ? { botToken: process.env.BOT_TOKEN } : {}),
-  ...(process.env.BOT_USERNAME ? { botUsername: process.env.BOT_USERNAME } : {}),
-  authMaxAgeSeconds: Number(process.env.AUTH_MAX_AGE_SECONDS ?? 86_400),
+  ...(botToken ? {
+    botToken,
+    ...(process.env.GAME_SHORT_NAME ? { gameShortName: process.env.GAME_SHORT_NAME } : {}),
+    ...(process.env.PUBLIC_BASE_URL ? { publicBaseUrl: process.env.PUBLIC_BASE_URL } : {})
+  } : {}),
+  gameTokenTtlSeconds: Number(process.env.GAME_TOKEN_TTL_SECONDS ?? 3_600),
   lobbyTtlMs: Number(process.env.LOBBY_TTL_MS ?? 300_000),
   ...(e2eFast ? {
     matchCountdownMs: 100,

@@ -2,7 +2,7 @@ import type { Direction } from './game.js';
 import type { GameSnapshot, MatchResult, PlayerIdentity, RoomState } from './types.js';
 
 export type ClientMessage =
-  | { type: 'authenticate'; initData?: string; devUser?: string }
+  | { type: 'authenticate'; gameToken?: string; devUser?: string }
   | { type: 'join_room'; roomId: string }
   | { type: 'input'; seq: number; direction: Direction }
   | { type: 'ping'; clientTimestamp: number }
