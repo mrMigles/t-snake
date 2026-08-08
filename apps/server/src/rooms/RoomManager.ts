@@ -128,6 +128,10 @@ export class RoomManager {
     return this.rooms.get(roomId);
   }
 
+  getRoomByLobbyMessage(chatId: string, messageId: number): ManagedRoom | undefined {
+    return [...this.rooms.values()].find((room) => room.chatId === chatId && room.lobbyMessageId === messageId);
+  }
+
   ensureDevRoom(roomId: string, creator: PlayerIdentity): ManagedRoom {
     return this.rooms.get(roomId) ?? this.createRoom(creator, undefined, roomId);
   }

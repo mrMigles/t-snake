@@ -1,10 +1,9 @@
-import { createHmac } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { ServerMessage } from '@snake/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createApplication, type SnakeApplication } from '../src/app.js';
-import { validateTelegramInitData } from '../src/telegram/auth.js';
+import { issueGameLaunchToken, verifyGameLaunchToken } from '../src/telegram/gameToken.js';
 
 const applications: SnakeApplication[] = [];
 
@@ -12,20 +11,34 @@ afterEach(async () => {
   for (const application of applications.splice(0)) await application.close();
 });
 
-describe('Telegram authentication', () => {
-  it('validates the official HMAC construction and extracts trusted identity', () => {
-    const now = 1_800_000_000;
-    const initData = signedInitData('test-token', now);
-    expect(validateTelegramInitData(initData, 'test-token', 300, now)).toMatchObject({
+describe('Telegram Game authentication', () => {
+  it('validates a signed launch token and extracts trusted room and identity data', () => {
+    const token = issueGameLaunchToken(
+      { id: '42', displayName: 'Sergey Test', username: 'sergey' },
+      'safe-room',
+      '-100123456',
+      'test-bot-token',
+      300,
+      1_800_000_000
+    );
+    expect(verifyGameLaunchToken(token, 'test-bot-token', 1_800_000_100)).toEqual({
       identity: { id: '42', displayName: 'Sergey Test', username: 'sergey' },
-      startParam: 'safe-room'
+      roomId: 'safe-room',
+      chatId: '-100123456'
     });
   });
 
-  it('rejects invalid signatures and stale auth data', () => {
-    const now = 1_800_000_000;
-    expect(() => validateTelegramInitData(signedInitData('wrong-token', now), 'test-token', 300, now)).toThrow('Invalid Telegram signature');
-    expect(() => validateTelegramInitData(signedInitData('test-token', now - 301), 'test-token', 300, now)).toThrow('Stale Telegram authentication data');
+  it('rejects tampered and expired launch tokens', () => {
+    const token = issueGameLaunchToken(
+      { id: '42', displayName: 'Sergey Test' },
+      'safe-room',
+      '-100123456',
+      'test-bot-token',
+      300,
+      1_800_000_000
+    );
+    expect(() => verifyGameLaunchToken(`${token.slice(0, -1)}x`, 'test-bot-token', 1_800_000_100)).toThrow('Invalid Telegram game token');
+    expect(() => verifyGameLaunchToken(token, 'test-bot-token', 1_800_000_301)).toThrow('Expired Telegram game token');
   });
 
   it('cannot enable dev authentication in production', async () => {
@@ -37,20 +50,11 @@ describe('Telegram authentication', () => {
     await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
     const response = new Promise<ServerMessage>((resolve) => socket.once('message', (raw) => resolve(JSON.parse(raw.toString()) as ServerMessage)));
     socket.send(JSON.stringify({ type: 'authenticate', devUser: 'Sergey' }));
-    await expect(response).resolves.toMatchObject({ type: 'error', code: 'AUTH_FAILED' });
+    await expect(response).resolves.toMatchObject({
+      type: 'error',
+      code: 'AUTH_FAILED',
+      message: 'Telegram Game authentication is required'
+    });
     socket.close();
   });
 });
-
-function signedInitData(token: string, authDate: number): string {
-  const params = new URLSearchParams({
-    auth_date: String(authDate),
-    query_id: 'query',
-    start_param: 'safe-room',
-    user: JSON.stringify({ id: 42, first_name: 'Sergey', last_name: 'Test', username: 'sergey' })
-  });
-  const dataCheckString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join('\n');
-  const secret = createHmac('sha256', 'WebAppData').update(token).digest();
-  params.set('hash', createHmac('sha256', secret).update(dataCheckString).digest('hex'));
-  return params.toString();
-}

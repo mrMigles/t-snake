@@ -4,7 +4,7 @@ export type ConnectionState = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'OFF
 
 export interface GameSocketOptions {
   roomId: string;
-  initData?: string;
+  gameToken?: string;
   devUser?: string;
 }
 
@@ -30,7 +30,7 @@ export class GameSocket {
       this.emitState('CONNECTED');
       this.send({
         type: 'authenticate',
-        ...(this.options.initData ? { initData: this.options.initData } : {}),
+        ...(this.options.gameToken ? { gameToken: this.options.gameToken } : {}),
         ...(this.options.devUser ? { devUser: this.options.devUser } : {})
       });
       this.startPing();

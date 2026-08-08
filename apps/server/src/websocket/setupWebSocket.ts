@@ -3,7 +3,8 @@ import type { ClientMessage, PlayerIdentity, ServerMessage } from '@snake/shared
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RoomManager, SocketPeer } from '../rooms/RoomManager.js';
 import { RoomError } from '../rooms/RoomManager.js';
-import { createDevIdentity, validateTelegramInitData } from '../telegram/auth.js';
+import { createDevIdentity } from '../telegram/devIdentity.js';
+import { verifyGameLaunchToken } from '../telegram/gameToken.js';
 import { clientMessageSchema } from './schema.js';
 
 export interface WebSocketOptions {
@@ -11,7 +12,6 @@ export interface WebSocketOptions {
   production: boolean;
   devAuthEnabled: boolean;
   botToken?: string;
-  authMaxAgeSeconds?: number;
   logger: {
     warn(data: object, message: string): void;
   };
@@ -19,7 +19,7 @@ export interface WebSocketOptions {
 
 interface ConnectionAuth {
   identity: PlayerIdentity;
-  startParam?: string;
+  roomId?: string;
   chatId?: string;
 }
 
@@ -63,12 +63,12 @@ export function setupWebSocket(server: HttpServer, options: WebSocketOptions): W
           if (!options.production && options.devAuthEnabled && message.devUser) {
             auth = { identity: createDevIdentity(message.devUser) };
           } else {
-            if (!message.initData || !options.botToken) throw new RoomError('AUTH_FAILED', 'Telegram authentication is required');
-            const telegram = validateTelegramInitData(message.initData, options.botToken, options.authMaxAgeSeconds);
+            if (!message.gameToken || !options.botToken) throw new RoomError('AUTH_FAILED', 'Telegram Game authentication is required');
+            const telegram = verifyGameLaunchToken(message.gameToken, options.botToken);
             auth = {
               identity: telegram.identity,
-              ...(telegram.startParam ? { startParam: telegram.startParam } : {}),
-              ...(telegram.chatId ? { chatId: telegram.chatId } : {})
+              roomId: telegram.roomId,
+              chatId: telegram.chatId
             };
           }
           send(socket, { type: 'authenticated', user: auth.identity });
@@ -76,7 +76,7 @@ export function setupWebSocket(server: HttpServer, options: WebSocketOptions): W
         }
         if (!auth) throw new RoomError('NOT_AUTHENTICATED', 'Authenticate before joining a room');
         if (message.type === 'join_room') {
-          if (auth.startParam && auth.startParam !== message.roomId) throw new RoomError('WRONG_ROOM', 'Telegram launch data does not match this room');
+          if (auth.roomId && auth.roomId !== message.roomId) throw new RoomError('WRONG_ROOM', 'Telegram game token does not match this room');
           if (!options.production && options.devAuthEnabled) options.roomManager.ensureDevRoom(message.roomId, auth.identity);
           options.roomManager.join(message.roomId, auth.identity, peer, auth.chatId);
           roomId = message.roomId;

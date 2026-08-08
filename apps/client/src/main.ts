@@ -2,18 +2,23 @@ import Phaser from 'phaser';
 import type { MatchResult, RoomPlayer, RoomState } from '@snake/shared';
 import './styles.css';
 import { AudioFeedback } from './game/AudioFeedback.js';
+import { gameHaptic } from './game/haptics.js';
 import { GameSocket, type ConnectionState } from './network/GameSocket.js';
 import { BootScene } from './scenes/BootScene.js';
 import { GameScene } from './scenes/GameScene.js';
-import { initializeTelegram, telegramHaptic } from './telegram/telegram.js';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) throw new Error('Application root is missing');
 
-const telegram = initializeTelegram();
 const params = new URLSearchParams(location.search);
-const roomId = params.get('devRoom') ?? telegram?.initDataUnsafe?.start_param;
+const roomId = params.get('room') ?? params.get('devRoom');
+const gameToken = params.get('gameToken') ?? undefined;
 const devUser = params.get('devUser') ?? undefined;
+if (gameToken) {
+  const cleanUrl = new URL(location.href);
+  cleanUrl.searchParams.delete('gameToken');
+  history.replaceState(null, '', cleanUrl);
+}
 
 root.innerHTML = `
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
@@ -103,11 +108,11 @@ elements.devForm?.addEventListener('submit', (event) => {
   location.href = `/?devRoom=${encodeURIComponent(String(data.get('room')))}&devUser=${encodeURIComponent(String(data.get('user')))}`;
 });
 
-if (!roomId || (!devUser && !telegram?.initData)) {
+if (!roomId || (!devUser && !gameToken)) {
   showScreen('launcher');
   setConnection('OFFLINE');
 } else {
-  const socket = new GameSocket({ roomId, ...(devUser ? { devUser } : {}), ...(telegram?.initData ? { initData: telegram.initData } : {}) });
+  const socket = new GameSocket({ roomId, ...(devUser ? { devUser } : {}), ...(gameToken ? { gameToken } : {}) });
   let room: RoomState | undefined;
   let matchStarted = false;
   let lastFood = 0;
@@ -142,22 +147,22 @@ if (!roomId || (!devUser && !telegram?.initData)) {
       renderHud(message.state.snakes.map((snake) => ({ id: snake.playerId, displayName: snake.displayName, color: snake.color, connected: snake.connected, role: 'PLAYER', stats: snake.stats })), message.state.round, message.state.maxRounds, socket.getIdentity()?.id);
       const local = message.state.snakes.find((snake) => snake.playerId === socket.getIdentity()?.id);
       if (local && local.stats.foodEaten > lastFood) {
-        audio.play('food'); telegramHaptic('food');
+        audio.play('food'); gameHaptic('food');
       }
       lastFood = local?.stats.foodEaten ?? lastFood;
     } else if (message.type === 'player_died') {
       gameScene.showDeath(message.playerId, message.reason);
       if (message.playerId === socket.getIdentity()?.id) {
-        showBanner('YOU CRASHED', 1_700); audio.play('death'); telegramHaptic('death');
+        showBanner('YOU CRASHED', 1_700); audio.play('death'); gameHaptic('death');
       } else if (message.killerId === socket.getIdentity()?.id) {
-        showBanner('KO +100', 1_100); audio.play('ko'); telegramHaptic('ko');
+        showBanner('KO +100', 1_100); audio.play('ko'); gameHaptic('ko');
       }
     } else if (message.type === 'round_finished') {
       const winner = room?.players.find((player) => player.id === message.winnerId);
       showBanner(winner ? `${winner.displayName} TAKES THE ROUND` : 'TOTAL WIPEOUT', 2_600);
     } else if (message.type === 'match_finished') {
       renderResults(message.result);
-      audio.play('win'); telegramHaptic('win');
+      audio.play('win'); gameHaptic('win');
     } else if (message.type === 'error') {
       showError(message.message);
     }

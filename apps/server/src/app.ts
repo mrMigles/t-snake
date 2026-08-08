@@ -13,8 +13,9 @@ export interface AppOptions {
   production?: boolean;
   devAuthEnabled?: boolean;
   botToken?: string;
-  botUsername?: string;
-  authMaxAgeSeconds?: number;
+  gameShortName?: string;
+  publicBaseUrl?: string;
+  gameTokenTtlSeconds?: number;
   lobbyTtlMs?: number;
   lobbyCountdownMs?: number;
   matchCountdownMs?: number;
@@ -50,11 +51,24 @@ export async function createApplication(options: AppOptions = {}): Promise<Snake
     ...(options.disconnectGraceMs !== undefined ? { disconnectGraceMs: options.disconnectGraceMs } : {}),
     ...(options.gameConfig ? { gameConfig: options.gameConfig } : {}),
     logger: app.log,
-    onRoomChanged: (room) => botAdapter?.updateLobby(room),
+    onRoomChanged: (room) => room.status === 'FINISHED' ? undefined : botAdapter?.updateLobby(room),
     onMatchFinished: (room, result) => botAdapter?.updateResults(room, result)
   });
-  if (options.botToken && options.botUsername) {
-    botAdapter = createBotAdapter(options.botToken, options.botUsername, rooms, app.log);
+  const botConfiguration = [options.botToken, options.gameShortName, options.publicBaseUrl];
+  if (botConfiguration.some(Boolean) && !botConfiguration.every(Boolean)) {
+    throw new Error('BOT_TOKEN, GAME_SHORT_NAME, and PUBLIC_BASE_URL must be configured together');
+  }
+  if (options.botToken && options.gameShortName && options.publicBaseUrl) {
+    const publicUrl = new URL(options.publicBaseUrl);
+    if (production && publicUrl.protocol !== 'https:') throw new Error('PUBLIC_BASE_URL must use HTTPS in production');
+    botAdapter = createBotAdapter(
+      options.botToken,
+      options.gameShortName,
+      publicUrl.toString(),
+      options.gameTokenTtlSeconds ?? 3_600,
+      rooms,
+      app.log
+    );
   }
 
   app.get('/health', async () => ({ status: 'ok', rooms: 'in-memory' }));
@@ -70,7 +84,6 @@ export async function createApplication(options: AppOptions = {}): Promise<Snake
     production,
     devAuthEnabled: !production && (options.devAuthEnabled ?? process.env.DEV_AUTH_ENABLED === 'true'),
     ...(options.botToken ? { botToken: options.botToken } : {}),
-    ...(options.authMaxAgeSeconds ? { authMaxAgeSeconds: options.authMaxAgeSeconds } : {}),
     logger: app.log
   });
 
