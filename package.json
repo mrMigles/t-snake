@@ -19,6 +19,7 @@
     "@types/node": "^24.2.0",
     "concurrently": "^9.2.0",
     "eslint": "^9.32.0",
+    "pngjs": "^7.0.0",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.39.0",
     "vitest": "^3.2.4"

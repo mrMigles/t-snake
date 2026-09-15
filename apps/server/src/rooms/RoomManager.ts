@@ -11,6 +11,7 @@ import {
   type ServerMessage
 } from '@snake/shared';
 import { GameEngine, type TickResult } from '../game/GameEngine.js';
+import { chooseBotDirection } from '../game/BotController.js';
 
 const COLORS = ['#55f4c4', '#ff5d8f', '#ffd166', '#6ea8ff', '#bf7aff', '#ff8c42', '#8ee35d', '#f06cff'];
 const emptyStats = (): PlayerStats => ({ score: 0, foodEaten: 0, kos: 0, deaths: 0, roundWins: 0 });
@@ -25,6 +26,7 @@ interface ManagedPlayer {
   identity: PlayerIdentity;
   color: string;
   connected: boolean;
+  isBot?: boolean;
   role: 'PLAYER' | 'SPECTATOR';
   stats: PlayerStats;
   peer?: SocketPeer;
@@ -175,6 +177,15 @@ export class RoomManager {
     const connectedPlayers = this.connectedPlayers(room);
     if (room.status === 'LOBBY' && connectedPlayers.length >= 2) this.beginLobbyCountdown(room);
     this.broadcastRoom(room);
+    // A rejoining peer must recover state even when the engine has stopped ticking.
+    // Preserve room-before-game ordering used by the initial match start.
+    if (room.engine) {
+      peer.send({ type: 'game_state', state: room.engine.getSnapshot() });
+      const winnerId = room.engine.getMatchWinnerId();
+      if (room.status === 'FINISHED' && winnerId) {
+        peer.send({ type: 'match_finished', result: { winnerId, players: this.toRoomState(room).players } });
+      }
+    }
     void this.onRoomChanged?.(room);
     return this.toRoomState(room);
   }
@@ -208,10 +219,44 @@ export class RoomManager {
   startMatch(roomId: string, requesterId: string): void {
     const room = this.requireRoom(roomId);
     if (room.creatorId !== requesterId) throw new RoomError('NOT_HOST', 'Only the host can start the match');
-    if (!['LOBBY', 'COUNTDOWN'].includes(room.status)) throw new RoomError('MATCH_STARTED', 'The match has already started');
-    if (this.connectedPlayers(room).length < 2) throw new RoomError('NEED_PLAYERS', 'At least two connected players are required');
+    if (room.engine || !['LOBBY', 'COUNTDOWN'].includes(room.status)) throw new RoomError('MATCH_STARTED', 'The match has already started');
+    if (!this.connectedPlayers(room).some((player) => !player.isBot)) throw new RoomError('NEED_PLAYERS', 'A connected human player is required');
+    if (this.connectedPlayers(room).length === 1) {
+      const reservedSlots = [...room.players.values()].filter((player) => player.role === 'PLAYER').length;
+      const target = Math.min(4, 1 + this.maxPlayers - reservedSlots);
+      if (target < 2) throw new RoomError('ROOM_FULL', 'No slot is available for an opponent');
+      while (this.connectedPlayers(room).length < target) this.insertBot(room);
+    }
     room.lastActivityAt = Date.now();
     this.beginMatchCountdown(room);
+  }
+
+  addBot(roomId: string, requesterId: string): void {
+    const room = this.requireRoom(roomId);
+    if (room.creatorId !== requesterId) throw new RoomError('NOT_HOST', 'Only the host can add a bot');
+    if (room.engine || !['LOBBY', 'COUNTDOWN'].includes(room.status)) throw new RoomError('MATCH_STARTED', 'Bots can only join before a match');
+    this.insertBot(room);
+    room.lastActivityAt = Date.now();
+    this.broadcastRoom(room);
+    void this.onRoomChanged?.(room);
+  }
+
+  private insertBot(room: ManagedRoom): void {
+    const players = [...room.players.values()].filter((player) => player.role === 'PLAYER');
+    if (players.length >= this.maxPlayers) throw new RoomError('ROOM_FULL', 'This room is full');
+    const names = ['Viper', 'Nyx', 'Circuit', 'Mamba', 'Flux', 'Echo', 'Onyx', 'Volt'];
+    let index = 0;
+    while (room.players.has(`bot:${room.id}:${index}`)) index += 1;
+    const id = `bot:${room.id}:${index}`;
+    room.players.set(id, {
+      identity: { id, displayName: `${names[index % names.length]} AI` },
+      color: COLORS[players.length % COLORS.length] ?? '#ffffff',
+      connected: true,
+      isBot: true,
+      role: 'PLAYER',
+      stats: emptyStats()
+    });
+    this.broadcast(room, { type: 'player_joined', playerId: id });
   }
 
   rematch(roomId: string, requesterId: string): void {
@@ -239,6 +284,7 @@ export class RoomManager {
 
   queueInput(roomId: string, playerId: string, seq: number, direction: Direction): boolean {
     const room = this.rooms.get(roomId);
+    if (room?.players.get(playerId)?.isBot) return false;
     return room?.engine?.queueInput(playerId, seq, direction) ?? false;
   }
 
@@ -300,6 +346,12 @@ export class RoomManager {
     if (room.status !== 'RUNNING' || !room.engine?.isRoundActive()) return;
     room.tickTimer = setTimeout(() => {
       if (room.status !== 'RUNNING' || !room.engine) return;
+      const snapshot = room.engine.getSnapshot();
+      for (const player of room.players.values()) {
+        if (!player.isBot) continue;
+        const direction = chooseBotDirection(snapshot, player.identity.id);
+        if (direction) room.engine.queueInput(player.identity.id, snapshot.tick + 1, direction);
+      }
       const result = room.engine.tick();
       for (const death of result.deaths) this.broadcast(room, { type: 'player_died', ...death });
       this.syncStats(room);
@@ -383,6 +435,7 @@ export class RoomManager {
       displayName: player.identity.displayName,
       color: player.color,
       connected: player.connected,
+      ...(player.isBot ? { isBot: true } : {}),
       role: player.role,
       stats: { ...player.stats }
     }));

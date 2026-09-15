@@ -9,5 +9,6 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping'), clientTimestamp: z.number().finite() }).strict(),
   z.object({ type: z.literal('leave_room') }).strict(),
   z.object({ type: z.literal('start_match') }).strict(),
+  z.object({ type: z.literal('add_bot') }).strict(),
   z.object({ type: z.literal('rematch') }).strict()
 ]);

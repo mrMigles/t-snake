@@ -233,9 +233,12 @@ export class GameEngine {
     if (!this.isSuddenDeath(now)) this.fillFood();
 
     const survivors = [...this.players.entries()].filter(([, player]) => player.alive);
-    if (survivors.length <= 1) {
+    const timeLimitReached = now - this.roundStartedAt >= this.config.roundTimeLimitMs;
+    if (survivors.length <= 1 || timeLimitReached) {
       this.roundActive = false;
-      const roundWinnerId = survivors[0]?.[0];
+      const roundWinnerId = survivors.sort(([idA, a], [idB, b]) =>
+        b.stats.score - a.stats.score || b.stats.foodEaten - a.stats.foodEaten || idA.localeCompare(idB)
+      )[0]?.[0];
       if (roundWinnerId) {
         const winner = this.players.get(roundWinnerId);
         if (winner) {
@@ -303,6 +306,7 @@ export class GameEngine {
       maxRounds: this.config.maxRounds,
       suddenDeath: this.isSuddenDeath(now),
       movesPerSecond: this.getMovesPerSecond(now),
+      roundEndsAt: this.roundStartedAt + this.config.roundTimeLimitMs,
       snakes: [...this.players.entries()].map(([playerId, player]): SnakeSnapshot => ({
         playerId,
         displayName: player.identity.displayName,

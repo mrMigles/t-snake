@@ -40,6 +40,7 @@ export interface GameSnapshot {
   maxRounds: number;
   suddenDeath: boolean;
   movesPerSecond: number;
+  roundEndsAt?: number;
   snakes: SnakeSnapshot[];
   food: Point[];
 }
@@ -49,6 +50,7 @@ export interface RoomPlayer {
   displayName: string;
   color: string;
   connected: boolean;
+  isBot?: boolean;
   role: PlayerRole;
   stats: PlayerStats;
 }

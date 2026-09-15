@@ -70,7 +70,7 @@ export function createBotAdapter(
   const updateResults = async (room: ManagedRoom, result: MatchResult): Promise<void> => {
     if (!room.chatId || !room.lobbyMessageId) return;
     for (const player of result.players) {
-      if (!/^\d+$/.test(player.id)) continue;
+      if (player.isBot || !/^\d+$/.test(player.id)) continue;
       try {
         await bot.api.setGameScore(Number(room.chatId), room.lobbyMessageId, Number(player.id), player.stats.score, { force: true });
       } catch (error) {

@@ -143,6 +143,22 @@ describe('GameEngine collisions and KO attribution', () => {
 });
 
 describe('GameEngine lifecycle and determinism', () => {
+  it('bounds a round and awards the surviving score leader at the deadline', () => {
+    const engine = new GameEngine({ ...config, roundTimeLimitMs: 100, maxRounds: 1 });
+    engine.addPlayer(player('a'));
+    engine.addPlayer(player('b'));
+    engine.loadRoundState({ players: [
+      statePlayer('a', [{ x: 2, y: 2 }, { x: 1, y: 2 }, { x: 0, y: 2 }], 'RIGHT'),
+      statePlayer('b', [{ x: 9, y: 9 }, { x: 10, y: 9 }, { x: 11, y: 9 }], 'LEFT')
+    ], food: [{ x: 8, y: 9 }] }, 1_000);
+    expect(engine.tick(1_050).roundFinished).toBe(false);
+    const result = engine.tick(1_100);
+    expect(result).toMatchObject({ roundFinished: true, roundWinnerId: 'b', matchFinished: true, matchWinnerId: 'b' });
+    expect(engine.getSnapshot(1_100).snakes.every((snake) => snake.alive)).toBe(true);
+    expect(engine.getSnapshot(1_100).roundEndsAt).toBe(1_100);
+    expect(engine.isRoundActive()).toBe(false);
+  });
+
   it('preserves score across rounds and ends the match at two wins', () => {
     const engine = engineWithPlayers();
     const loseB = () => {

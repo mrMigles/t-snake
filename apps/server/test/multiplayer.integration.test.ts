@@ -19,6 +19,50 @@ afterEach(async () => {
 });
 
 describe('multiplayer websocket flow', () => {
+  it('starts solo with three authoritative bots and completes a bounded match', async () => {
+    const application = await createApplication({
+      production: false, devAuthEnabled: true, logger: false,
+      matchCountdownMs: 0,
+      gameConfig: { baseMovesPerSecond: 30, maxMovesPerSecond: 30, roundTimeLimitMs: 500, maxRounds: 1, winsToMatch: 1 }
+    });
+    applications.push(application);
+    await application.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = application.app.server.address() as AddressInfo;
+    const host = await createClient(`ws://127.0.0.1:${port}/ws`);
+    host.send({ type: 'authenticate', devUser: 'Solo' });
+    await host.waitFor('authenticated');
+    host.send({ type: 'join_room', roomId: 'solo-integration' });
+    await host.waitFor('room_state');
+    host.send({ type: 'start_match' });
+    await host.waitFor('round_started');
+    const initial = await host.waitFor('game_state');
+    expect(initial.state.snakes).toHaveLength(4);
+    const room = application.rooms.getRoomState('solo-integration');
+    expect(room.players.filter((player) => player.isBot)).toHaveLength(3);
+    expect(room.players.filter((player) => !player.isBot).map((player) => player.id)).toEqual(['dev:solo']);
+    const result = await host.waitFor('match_finished', 2_000);
+    expect(result.result.players).toHaveLength(4);
+    const final = application.rooms.getRoom('solo-integration')!.engine!.getSnapshot();
+    expect(final.snakes.filter((snake) => snake.playerId.startsWith('bot:')).some((snake) => snake.lastProcessedInputSeq > 0)).toBe(true);
+    // Reload/reconnect after the final tick must restore results and host retry.
+    const returningHost = await createClient(`ws://127.0.0.1:${port}/ws`);
+    returningHost.send({ type: 'authenticate', devUser: 'Solo' });
+    await returningHost.waitFor('authenticated');
+    const recoveryOrder: string[] = [];
+    returningHost.socket.on('message', (raw) => recoveryOrder.push((JSON.parse(raw.toString()) as ServerMessage).type));
+    returningHost.send({ type: 'join_room', roomId: 'solo-integration' });
+    expect((await returningHost.waitFor('room_state')).room.status).toBe('FINISHED');
+    const restoredSnapshot = await returningHost.waitFor('game_state');
+    const restoredResult = await returningHost.waitFor('match_finished');
+    expect(restoredSnapshot.state.tick).toBe(final.tick);
+    expect(restoredResult.result).toEqual(result.result);
+    expect(recoveryOrder.slice(0, 3)).toEqual(['room_state', 'game_state', 'match_finished']);
+    returningHost.send({ type: 'rematch' });
+    // Rematch preserves bot identities and resets all match statistics.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(application.rooms.getRoomState('solo-integration').players.every((player) => player.stats.score === 0)).toBe(true);
+  });
+
   it('authenticates two dev users, synchronizes state, accepts input and announces a deterministic winner', async () => {
     const application = await createApplication({
       production: false,

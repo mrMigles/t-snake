@@ -8,6 +8,7 @@ export type ClientMessage =
   | { type: 'ping'; clientTimestamp: number }
   | { type: 'leave_room' }
   | { type: 'start_match' }
+  | { type: 'add_bot' }
   | { type: 'rematch' };
 
 export type ServerMessage =

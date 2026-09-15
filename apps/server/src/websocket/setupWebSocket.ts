@@ -98,6 +98,8 @@ export function setupWebSocket(server: HttpServer, options: WebSocketOptions): W
           options.roomManager.queueInput(roomId, auth.identity.id, message.seq, message.direction);
         } else if (message.type === 'start_match') {
           options.roomManager.startMatch(roomId, auth.identity.id);
+        } else if (message.type === 'add_bot') {
+          options.roomManager.addBot(roomId, auth.identity.id);
         } else if (message.type === 'rematch') {
           options.roomManager.rematch(roomId, auth.identity.id);
         } else if (message.type === 'leave_room') {

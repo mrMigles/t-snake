@@ -18,6 +18,7 @@ export interface GameConfig {
   winsToMatch: number;
   maxRounds: number;
   suddenDeathAfterMs: number;
+  roundTimeLimitMs: number;
   maxMovesPerSecond: number;
   foodCount: (alivePlayers: number) => number;
 }
@@ -34,6 +35,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   winsToMatch: 2,
   maxRounds: 3,
   suddenDeathAfterMs: 45_000,
+  roundTimeLimitMs: 90_000,
   maxMovesPerSecond: 12,
   foodCount: (alivePlayers) => Math.max(2, Math.ceil(alivePlayers / 2) + 1)
 };

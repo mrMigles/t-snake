@@ -14,6 +14,7 @@ export class InputBuffer {
   constructor(private readonly send: (seq: number, direction: Direction) => void) {}
 
   setAuthoritative(direction: Direction, lastProcessedSeq: number): void {
+    this.seq = Math.max(this.seq, lastProcessedSeq);
     this.authoritativeDirection = direction;
     this.pending = this.pending.filter((input) => input.seq > lastProcessedSeq);
   }
